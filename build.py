@@ -40,12 +40,29 @@ def build_executable():
         "main.py"
     ], check=True)
 
+def cleanup_build_files():
+    print("Moving executable to root...")
+    if os.path.exists(os.path.join("dist", "8mber.exe")):
+        # If the file already exists in root, replace it
+        if os.path.exists("8mber.exe"):
+            os.remove("8mber.exe")
+        shutil.move(os.path.join("dist", "8mber.exe"), "8mber.exe")
+    
+    print("Cleaning up build files...")
+    if os.path.exists("build"):
+        shutil.rmtree("build")
+    if os.path.exists("dist"):
+        shutil.rmtree("dist")
+    if os.path.exists("8mber.spec"):
+        os.remove("8mber.spec")
+
 if __name__ == "__main__":
     try:
         download_ffmpeg()
         extract_ffmpeg()
         build_executable()
-        print("\nBuild complete! The executable is located in the 'dist' folder.")
+        cleanup_build_files()
+        print("\nBuild complete! The executable '8mber.exe' is located in the root folder.")
     except Exception as e:
         print(f"An error occurred during the build process: {e}")
     finally:

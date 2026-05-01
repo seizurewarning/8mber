@@ -7,10 +7,12 @@ import os
 import shutil
 import io
 from PIL import Image, ImageTk, ImageEnhance
+from data.advanced_ui import AdvancedTab
 
 class RangeSlider(tk.Canvas):
-    def __init__(self, parent, width=800, height=110, on_change=None, on_release=None, **kwargs):
+    def __init__(self, parent, width=800, height=110, show_trimmer=True, on_change=None, on_release=None, **kwargs):
         super().__init__(parent, width=width, height=height, bg="#1e1e1e", highlightthickness=0, **kwargs)
+        self.show_trimmer = show_trimmer
         self.on_change = on_change
         self.on_release = on_release
         
@@ -84,32 +86,38 @@ class RangeSlider(tk.Canvas):
         x_right = self.val_to_x(self.right_val)
         x_scrub = self.val_to_x(self.scrub_val)
         
-        # Track selected
-        self.create_rectangle(x_left, self.track_y0, x_right, self.track_y1, fill="#0a84ff", outline="")
-        
-        if self.waveform_img:
-            if x_left > self.track_margin:
-                self.create_rectangle(self.track_margin, 50, x_left, 100, fill="#1e1e1e", stipple="gray50", outline="")
-            if x_right < self.track_margin + wf_w:
-                self.create_rectangle(x_right, 50, self.track_margin + wf_w, 100, fill="#1e1e1e", stipple="gray50", outline="")
-        
         h_w = 12
         h_h = 16
         cy = 36
         
-        # Left Handle (Arrow shape pointing right)
-        self.create_polygon(x_left, cy-h_h, x_left-h_w, cy-h_h, x_left-h_w, cy+h_h, x_left, cy+h_h, x_left+6, cy, fill="#ffffff", outline="#cccccc", tags="left_handle")
-        
-        # Right Handle (Arrow shape pointing left)
-        self.create_polygon(x_right, cy-h_h, x_right+h_w, cy-h_h, x_right+h_w, cy+h_h, x_right, cy+h_h, x_right-6, cy, fill="#ffffff", outline="#cccccc", tags="right_handle")
-        
+        if self.show_trimmer:
+            # Track selected
+            self.create_rectangle(x_left, self.track_y0, x_right, self.track_y1, fill="#0a84ff", outline="")
+            
+            if self.waveform_img:
+                if x_left > self.track_margin:
+                    self.create_rectangle(self.track_margin, 50, x_left, 100, fill="#1e1e1e", stipple="gray50", outline="")
+                if x_right < self.track_margin + wf_w:
+                    self.create_rectangle(x_right, 50, self.track_margin + wf_w, 100, fill="#1e1e1e", stipple="gray50", outline="")
+            
+            # Left Handle (Arrow shape pointing right)
+            self.create_polygon(x_left, cy-h_h, x_left-h_w, cy-h_h, x_left-h_w, cy+h_h, x_left, cy+h_h, x_left+6, cy, fill="#ffffff", outline="#cccccc", tags="left_handle")
+            
+            # Right Handle (Arrow shape pointing left)
+            self.create_polygon(x_right, cy-h_h, x_right+h_w, cy-h_h, x_right+h_w, cy+h_h, x_right, cy+h_h, x_right-6, cy, fill="#ffffff", outline="#cccccc", tags="right_handle")
+            
+            # Text times
+            self.create_text(x_left, 15, text=f"{self.left_val:.2f}s", fill="#98989d", font=("Segoe UI", 9))
+            self.create_text(x_right, 15, text=f"{self.right_val:.2f}s", fill="#98989d", font=("Segoe UI", 9))
+        else:
+            # Just fill the whole track if not trimming
+            x_min = self.val_to_x(self.val_min)
+            x_max = self.val_to_x(self.val_max)
+            self.create_rectangle(x_min, self.track_y0, x_max, self.track_y1, fill="#0a84ff", outline="")
+            
         # Scrubber
         self.create_line(x_scrub, 10, x_scrub, self.height - 5, fill="#ff453a", width=2, tags="scrub_handle")
         self.create_polygon(x_scrub-6, 10, x_scrub+6, 10, x_scrub, 18, fill="#ff453a", tags="scrub_handle")
-        
-        # Text times
-        self.create_text(x_left, 15, text=f"{self.left_val:.2f}s", fill="#98989d", font=("Segoe UI", 9))
-        self.create_text(x_right, 15, text=f"{self.right_val:.2f}s", fill="#98989d", font=("Segoe UI", 9))
         self.create_text(x_scrub, cy - 25, text=f"{self.scrub_val:.2f}s", fill="#ff453a", font=("Segoe UI", 10, "bold"))
 
     def on_press(self, event):
@@ -120,9 +128,9 @@ class RangeSlider(tk.Canvas):
         
         if abs(event.x - x_scrub) < 15:
             self.active_handle = 'scrub'
-        elif abs(event.x - x_left) < 15:
+        elif self.show_trimmer and abs(event.x - x_left) < 15:
             self.active_handle = 'left'
-        elif abs(event.x - x_right) < 15:
+        elif self.show_trimmer and abs(event.x - x_right) < 15:
             self.active_handle = 'right'
         else:
             self.scrub_val = self.x_to_val(event.x)
@@ -145,7 +153,10 @@ class RangeSlider(tk.Canvas):
             if self.scrub_val > self.right_val: self.scrub_val = self.right_val
             preview_time = self.right_val
         elif self.active_handle == 'scrub':
-            self.scrub_val = max(self.left_val, min(self.right_val, val))
+            if self.show_trimmer:
+                self.scrub_val = max(self.left_val, min(self.right_val, val))
+            else:
+                self.scrub_val = max(self.val_min, min(self.val_max, val))
             preview_time = self.scrub_val
             
         self.draw()
@@ -212,9 +223,22 @@ class VideoApp:
         style = ttk.Style()
         style.theme_use('default')
         style.configure("green.Horizontal.TProgressbar", background='#28a745', troughcolor='#333333', thickness=8)
+        
+        style.configure("TNotebook", background="#1e1e1e", borderwidth=0)
+        style.configure("TNotebook.Tab", background="#3a3a3c", foreground="white", font=("Segoe UI", 10), padding=[15, 5], borderwidth=0)
+        style.map("TNotebook.Tab", background=[("selected", "#0a84ff")])
+
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(fill="both", expand=True, padx=10, pady=10)
+
+        self.basic_tab = tk.Frame(self.notebook, bg="#1e1e1e")
+        self.advanced_tab = AdvancedTab(self.notebook, main_app=self)
+
+        self.notebook.add(self.basic_tab, text="Basic")
+        self.notebook.add(self.advanced_tab, text="Advanced")
 
         # Top Bar
-        top_frame = tk.Frame(self.root, bg="#1e1e1e", pady=15)
+        top_frame = tk.Frame(self.basic_tab, bg="#1e1e1e", pady=15)
         top_frame.pack(fill="x", padx=20)
         
         self.btn_load = tk.Button(top_frame, text="📁 Load Video", bg="#0a84ff", fg="white", font=("Segoe UI", 11, "bold"), relief="flat", padx=15, pady=6, cursor="hand2", command=self.load_video)
@@ -230,7 +254,7 @@ class VideoApp:
         self.btn_crop.pack(side="right")
 
         # Center Preview Canvas
-        self.preview_frame = tk.Frame(self.root, bg="#000000")
+        self.preview_frame = tk.Frame(self.basic_tab, bg="#000000")
         self.preview_frame.pack(fill="both", expand=True, padx=20, pady=5)
         
         self.canvas = tk.Canvas(self.preview_frame, bg="#000000", highlightthickness=0, cursor="crosshair")
@@ -242,7 +266,7 @@ class VideoApp:
         self.canvas.bind("<ButtonRelease-1>", self.on_canvas_release)
         
         # Bottom Controls
-        bot_frame = tk.Frame(self.root, bg="#1e1e1e", pady=10)
+        bot_frame = tk.Frame(self.basic_tab, bg="#1e1e1e", pady=10)
         bot_frame.pack(fill="x", padx=20, side="bottom")
         
         # Processing Action Bar
@@ -271,7 +295,7 @@ class VideoApp:
         play_frame = tk.Frame(bot_frame, bg="#1e1e1e")
         play_frame.pack(fill="x")
         
-        self.btn_play = tk.Button(play_frame, text="▶ Pop-Out Preview", bg="#007acc", fg="white", font=("Segoe UI", 10), relief="flat", padx=15, pady=5, cursor="hand2", command=self.play_preview, state="disabled")
+        self.btn_play = tk.Button(play_frame, text="▶ Play", bg="#007acc", fg="white", font=("Segoe UI", 10), relief="flat", padx=15, pady=5, cursor="hand2", command=self.play_preview, state="disabled")
         self.btn_play.pack(side="left")
 
     def load_video(self):
@@ -293,6 +317,10 @@ class VideoApp:
             cmd = [self.ffprobe_path, "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", self.video_path]
             proc = subprocess.run(cmd, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
             info = json.loads(proc.stdout)
+            
+            # Sync video path to advanced tab
+            if hasattr(self, 'advanced_tab'):
+                self.advanced_tab.set_video_path(self.video_path)
             
             self.duration = float(info['format'].get('duration', 0))
             self.has_audio = False
@@ -348,6 +376,8 @@ class VideoApp:
 
     def on_scrub_change(self, time_sec):
         if not self.video_path: return
+        if getattr(self, 'is_playing', False):
+            self.play_preview() # Pause playback if scrubbing
         self._pending_scrub_time = time_sec
         self._try_extract()
 
@@ -367,30 +397,54 @@ class VideoApp:
         threading.Thread(target=self._extract_thread, args=(time_to_extract,), daemon=True).start()
         
     def play_preview(self):
-        if not self.ffplay_path or not self.video_path: return
-        start = self.slider.scrub_val
-        duration = self.slider.right_val - start
-        if duration <= 0: return
+        if not self.video_path: return
+        import cv2
         
-        vf_args = []
-        if self.crop_rect:
-            x, y, w, h = self.crop_rect
-            vf_args.append(f"crop={w}:{h}:{x}:{y}")
+        if getattr(self, 'is_playing', False):
+            self.is_playing = False
+            self.btn_play.config(text="▶ Play")
+            if hasattr(self, 'cap') and self.cap:
+                self.cap.release()
+                self.cap = None
+            return
             
-        vf_str = ",".join(vf_args) if vf_args else ""
-        cmd = [self.ffplay_path, "-autoexit", "-ss", str(start), "-t", str(duration), "-window_title", "Preview"]
-        if vf_str:
-            cmd.extend(["-vf", vf_str])
-        cmd.append(self.video_path)
+        self.is_playing = True
+        self.btn_play.config(text="⏸ Pause")
+        self.lbl_status.config(text="Playing preview in-window...")
         
-        self.lbl_status.config(text="Playing video preview...")
-        self.btn_play.config(state="disabled")
+        self.cap = cv2.VideoCapture(self.video_path)
+        start_time = self.slider.scrub_val
+        self.cap.set(cv2.CAP_PROP_POS_MSEC, start_time * 1000)
+        self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
         
-        def run_ffplay():
-            subprocess.run(cmd, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
-            self.root.after(0, self.on_ffplay_finished)
+        self._play_loop()
+
+    def _play_loop(self):
+        if not getattr(self, 'is_playing', False): return
+        import cv2
+        
+        ret, frame = self.cap.read()
+        if ret:
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            self.current_frame_img = Image.fromarray(frame)
             
-        threading.Thread(target=run_ffplay, daemon=True).start()
+            current_msec = self.cap.get(cv2.CAP_PROP_POS_MSEC)
+            current_sec = current_msec / 1000.0
+            
+            if current_sec >= self.slider.right_val:
+                self.play_preview() # Stop playback
+                self.lbl_status.config(text="Ready.")
+                return
+                
+            self.slider.scrub_val = current_sec
+            self.slider.draw()
+            self.render_preview()
+            
+            delay = int(1000 / self.fps)
+            self.root.after(max(1, delay - 5), self._play_loop)
+        else:
+            self.play_preview() # Stop playback
+            self.lbl_status.config(text="Ready.")
 
     def on_ffplay_finished(self):
         self.btn_play.config(state="normal")
