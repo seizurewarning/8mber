@@ -1,0 +1,6 @@
+{
+    "Basic H.264 Conversion": "-c:v libx264 -preset fast -crf 22 -c:a aac output.mp4",
+    "Extract Audio to MP3": "-vn -acodec libmp3lame -q:a 2 audio.mp3",
+    "Convert to GIF (10fps)": "-vf \"fps=10,scale=320:-1:flags=lanczos\" -c:v gif output.gif",
+    "crunchy2004": "-c:v flv1 -b:v 300k -r 15 -s 320x240 -vf \"unsharp=5:5:1.0:5:5:0.0\" -c:a libmp3lame -ar 22050 -ab 64k -ac 1 output.flv"
+}

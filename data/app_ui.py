@@ -276,6 +276,21 @@ class VideoApp:
         self.btn_process = tk.Button(action_frame, text="▶ Export", bg="#28a745", fg="white", font=("Segoe UI", 11, "bold"), relief="flat", padx=20, pady=8, cursor="hand2", command=self.start_processing, state="disabled")
         self.btn_process.pack(side="right")
         
+        # Target Size
+        size_frame = tk.Frame(action_frame, bg="#1e1e1e")
+        size_frame.pack(side="right", padx=(0, 10))
+        tk.Label(size_frame, text="Target Size:", bg="#1e1e1e", fg="#98989d", font=("Segoe UI", 10)).pack(side="left")
+        
+        self.size_var = tk.StringVar(value="8")
+        self.size_entry = ttk.Entry(size_frame, textvariable=self.size_var, width=4, font=("Segoe UI", 10))
+        self.size_entry.pack(side="left", padx=(5, 0))
+        
+        self.btn_size_slider = tk.Label(size_frame, text="▼", bg="#1e1e1e", fg="#98989d", font=("Segoe UI", 8), cursor="hand2")
+        self.btn_size_slider.pack(side="left", padx=(2, 5))
+        self.btn_size_slider.bind("<Button-1>", self.show_size_slider)
+        
+        tk.Label(size_frame, text="MB", bg="#1e1e1e", fg="#98989d", font=("Segoe UI", 10)).pack(side="left")
+        
         prog_frame = tk.Frame(action_frame, bg="#1e1e1e")
         prog_frame.pack(side="left", fill="x", expand=True, padx=(0, 20))
         
@@ -297,6 +312,55 @@ class VideoApp:
         
         self.btn_play = tk.Button(play_frame, text="▶ Play", bg="#007acc", fg="white", font=("Segoe UI", 10), relief="flat", padx=15, pady=5, cursor="hand2", command=self.play_preview, state="disabled")
         self.btn_play.pack(side="left")
+
+    def show_size_slider(self, event):
+        if hasattr(self, 'slider_popup') and self.slider_popup.winfo_exists():
+            self.slider_popup.destroy()
+            return
+            
+        self.slider_popup = tk.Toplevel(self.root)
+        self.slider_popup.overrideredirect(True)
+        self.slider_popup.configure(bg="#2d2d30", highlightbackground="#555555", highlightthickness=1)
+        
+        try:
+            current_val = float(self.size_var.get())
+        except ValueError:
+            current_val = 8.0
+            
+        scale = tk.Scale(
+            self.slider_popup, 
+            from_=200, to=1, 
+            orient="vertical", 
+            length=150, 
+            bg="#2d2d30", 
+            fg="white", 
+            highlightthickness=0, 
+            troughcolor="#1e1e1e",
+            activebackground="#0a84ff",
+            showvalue=False,
+            command=lambda v: self.size_var.set(v)
+        )
+        scale.set(current_val)
+        scale.pack(padx=10, pady=10)
+        
+        self.slider_popup.update_idletasks()
+        x = self.btn_size_slider.winfo_rootx() - 10
+        y = self.btn_size_slider.winfo_rooty() - scale.winfo_reqheight() - 20
+        
+        if y < 0:
+            y = self.btn_size_slider.winfo_rooty() + self.btn_size_slider.winfo_height()
+            
+        self.slider_popup.geometry(f"+{x}+{y}")
+        self.slider_popup.focus_set()
+        
+        def on_focus_out(event):
+            if not self.slider_popup.winfo_exists(): return
+            focus_widget = self.slider_popup.focus_displayof()
+            if focus_widget == self.slider_popup or (focus_widget and str(focus_widget).startswith(str(self.slider_popup))):
+                return
+            self.slider_popup.destroy()
+            
+        self.slider_popup.bind("<FocusOut>", on_focus_out)
 
     def load_video(self):
         if not self.ffmpeg_path or not self.ffprobe_path:
@@ -716,10 +780,22 @@ class VideoApp:
             messagebox.showerror("Error", "End time must be greater than start time.")
             return
             
+        try:
+            target_mb = float(self.size_var.get())
+        except ValueError:
+            messagebox.showerror("Error", "Invalid target size. Please enter a number.")
+            return
+
+        if target_mb <= 0:
+            messagebox.showerror("Error", "Target size must be greater than 0.")
+            return
+
+        initial_file = f"compressed_{int(target_mb)}mb.mp4" if target_mb.is_integer() else f"compressed_{target_mb}mb.mp4"
+            
         output_path = filedialog.asksaveasfilename(
             defaultextension=".mp4", 
             filetypes=[("MP4 file", "*.mp4")],
-            initialfile="compressed_8mb.mp4"
+            initialfile=initial_file
         )
         if not output_path: return
 
@@ -727,16 +803,16 @@ class VideoApp:
         self.btn_load.config(state="disabled")
         self.slider.disabled = True
         
-        threading.Thread(target=self.process_video, args=(start_time, duration, output_path), daemon=True).start()
+        threading.Thread(target=self.process_video, args=(start_time, duration, output_path, target_mb), daemon=True).start()
 
-    def process_video(self, start_time, duration, output_path):
-        target_size_bits = 8 * 1024 * 1024 * 8 * 0.95 
+    def process_video(self, start_time, duration, output_path, target_mb=8.0):
+        target_size_bits = target_mb * 1024 * 1024 * 8 * 0.95 
         total_bitrate = target_size_bits / duration
         audio_bitrate = 128000 if self.has_audio else 0
         video_bitrate = total_bitrate - audio_bitrate
         
         if video_bitrate < 10000:
-            self.root.after(0, lambda: messagebox.showerror("Error", "Video duration is too long to compress to 8MB."))
+            self.root.after(0, lambda: messagebox.showerror("Error", f"Video duration is too long to compress to {target_mb}MB."))
             self.root.after(0, self.reset_ui_state)
             return
             
