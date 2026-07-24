@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 *$py.class
+.DS_Store
 
 # C extensions
 *.so
@@ -182,3 +183,8 @@ cython_debug/
 data/ffmpeg/ffmpeg.exe
 data/ffmpeg/ffplay.exe
 data/ffmpeg/ffprobe.exe
+data/ffmpeg/ffmpeg
+data/ffmpeg/ffplay
+data/ffmpeg/ffprobe
+/8mber
+/8mber.exe

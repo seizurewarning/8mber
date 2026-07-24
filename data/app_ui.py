@@ -6,8 +6,49 @@ import json
 import os
 import shutil
 import io
+import sys
 from PIL import Image, ImageTk, ImageEnhance
 from data.advanced_ui import AdvancedTab
+
+def system_uses_dark_mode():
+    if sys.platform == "darwin":
+        try:
+            result = subprocess.run(
+                ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                capture_output=True,
+                text=True,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+            )
+            return result.stdout.strip().lower() == "dark"
+        except Exception:
+            return False
+
+    return True
+
+def get_color_scheme():
+    if system_uses_dark_mode():
+        return {
+            "bg": "#1e1e1e",
+            "panel": "#2d2d30",
+            "input": "#3a3a3c",
+            "text": "#ffffff",
+            "muted": "#aaaaaa",
+            "subtle": "#98989d",
+            "button_text": "#ffffff",
+            "canvas": "#000000",
+        }
+
+    return {
+        "bg": "#f5f5f7",
+        "panel": "#ffffff",
+        "input": "#ffffff",
+        "text": "#1d1d1f",
+        "muted": "#6e6e73",
+        "subtle": "#6e6e73",
+        "button_text": "#1d1d1f",
+        "canvas": "#000000",
+    }
 
 class RangeSlider(tk.Canvas):
     def __init__(self, parent, width=800, height=110, show_trimmer=True, on_change=None, on_release=None, **kwargs):
@@ -173,7 +214,9 @@ class VideoApp:
         self.root.title("8mber")
         self.root.geometry("1000x800")
         self.root.minsize(800, 600)
-        self.root.configure(bg="#1e1e1e")
+        self.colors = get_color_scheme()
+        self.root.configure(bg=self.colors["bg"])
+        self.apply_tk_defaults()
         
         self.app_dir = os.path.dirname(os.path.abspath(__file__))
         self.ffmpeg_path = self.get_executable_path("ffmpeg")
@@ -191,6 +234,7 @@ class VideoApp:
         self.orig_w = 0
         self.orig_h = 0
         self.has_audio = False
+        self.source_audio_bitrate = 0
         self.current_frame_img = None
         self.photo_img = None 
         
@@ -210,13 +254,71 @@ class VideoApp:
         self.scale_factor = 1.0
         
         self.build_ui()
+        self.apply_widget_colors(self.root)
+
+    def apply_tk_defaults(self):
+        self.root.option_add("*Background", self.colors["bg"])
+        self.root.option_add("*Foreground", self.colors["text"])
+        self.root.option_add("*activeBackground", self.colors["panel"])
+        self.root.option_add("*activeForeground", self.colors["text"])
+        self.root.option_add("*insertBackground", self.colors["text"])
+        self.root.option_add("*selectBackground", "#0a84ff")
+        self.root.option_add("*selectForeground", "#ffffff")
+
+    def apply_widget_colors(self, widget):
+        cls = widget.winfo_class()
+        try:
+            if cls in ("Frame", "TFrame", "Panedwindow"):
+                widget.configure(bg=self.colors["bg"])
+            elif cls == "Canvas":
+                current_bg = str(widget.cget("bg"))
+                if current_bg != "#000000":
+                    widget.configure(bg=self.colors["bg"])
+            elif cls == "Label":
+                widget.configure(bg=self.colors["bg"])
+                current_fg = str(widget.cget("fg"))
+                if current_fg in ("white", "#ffffff"):
+                    widget.configure(fg=self.colors["text"])
+                elif current_fg in ("#98989d", "#aaaaaa", "#555555"):
+                    widget.configure(fg=self.colors["subtle"])
+            elif cls == "Button":
+                widget.configure(fg=self.colors["button_text"], activeforeground=self.colors["button_text"])
+            elif cls in ("Entry", "Text"):
+                widget.configure(bg=self.colors["input"], fg=self.colors["text"], insertbackground=self.colors["text"])
+            elif cls == "Checkbutton":
+                widget.configure(
+                    bg=self.colors["bg"],
+                    fg=self.colors["text"],
+                    selectcolor=self.colors["bg"],
+                    activebackground=self.colors["bg"],
+                    activeforeground=self.colors["text"]
+                )
+        except tk.TclError:
+            pass
+
+        for child in widget.winfo_children():
+            self.apply_widget_colors(child)
         
     def get_executable_path(self, exe_name):
         exe = exe_name + (".exe" if os.name == "nt" else "")
-        local_exe = os.path.join(self.app_dir, "ffmpeg", exe)
-        if os.path.exists(local_exe): return local_exe
-        local_exe = os.path.join(self.app_dir, exe)
-        if os.path.exists(local_exe): return local_exe
+        bundle_dir = getattr(sys, "_MEIPASS", None)
+        search_dirs = [
+            os.path.join(self.app_dir, "ffmpeg"),
+            self.app_dir,
+        ]
+
+        if bundle_dir:
+            search_dirs.extend([
+                os.path.join(bundle_dir, "data", "ffmpeg"),
+                os.path.join(bundle_dir, "data"),
+                bundle_dir,
+            ])
+
+        for search_dir in search_dirs:
+            local_exe = os.path.join(search_dir, exe)
+            if os.path.isfile(local_exe) and os.access(local_exe, os.X_OK):
+                return local_exe
+
         return shutil.which(exe_name)
         
     def build_ui(self):
@@ -224,9 +326,11 @@ class VideoApp:
         style.theme_use('default')
         style.configure("green.Horizontal.TProgressbar", background='#28a745', troughcolor='#333333', thickness=8)
         
-        style.configure("TNotebook", background="#1e1e1e", borderwidth=0)
-        style.configure("TNotebook.Tab", background="#3a3a3c", foreground="white", font=("Segoe UI", 10), padding=[15, 5], borderwidth=0)
+        style.configure("TNotebook", background=self.colors["bg"], borderwidth=0)
+        style.configure("TNotebook.Tab", background=self.colors["input"], foreground=self.colors["text"], font=("Segoe UI", 10), padding=[15, 5], borderwidth=0)
         style.map("TNotebook.Tab", background=[("selected", "#0a84ff")])
+        style.configure("TEntry", fieldbackground=self.colors["input"], foreground=self.colors["text"], insertcolor=self.colors["text"])
+        style.configure("TCombobox", fieldbackground=self.colors["input"], foreground=self.colors["text"], background=self.colors["input"])
 
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=True, padx=10, pady=10)
@@ -290,6 +394,21 @@ class VideoApp:
         self.btn_size_slider.bind("<Button-1>", self.show_size_slider)
         
         tk.Label(size_frame, text="MB", bg="#1e1e1e", fg="#98989d", font=("Segoe UI", 10)).pack(side="left")
+
+        self.keep_audio_var = tk.BooleanVar(value=False)
+        self.keep_audio_check = tk.Checkbutton(
+            action_frame,
+            text="Keep original audio",
+            variable=self.keep_audio_var,
+            bg="#1e1e1e",
+            fg="#98989d",
+            selectcolor="#1e1e1e",
+            activebackground="#1e1e1e",
+            activeforeground="white",
+            font=("Segoe UI", 10),
+            state="disabled"
+        )
+        self.keep_audio_check.pack(side="right", padx=(0, 10))
         
         prog_frame = tk.Frame(action_frame, bg="#1e1e1e")
         prog_frame.pack(side="left", fill="x", expand=True, padx=(0, 20))
@@ -388,18 +507,26 @@ class VideoApp:
             
             self.duration = float(info['format'].get('duration', 0))
             self.has_audio = False
+            self.source_audio_bitrate = 0
             for stream in info.get('streams', []):
                 if stream.get('codec_type') == 'video':
                     self.orig_w = int(stream.get('width', 0))
                     self.orig_h = int(stream.get('height', 0))
                 elif stream.get('codec_type') == 'audio':
                     self.has_audio = True
+                    try:
+                        self.source_audio_bitrate = int(stream.get('bit_rate') or self.source_audio_bitrate)
+                    except (TypeError, ValueError):
+                        pass
                     
-            self.lbl_info.config(text=f"{os.path.basename(filepath)} | {self.orig_w}x{self.orig_h} | {self.duration:.2f}s", fg="white")
+            self.lbl_info.config(text=f"{os.path.basename(filepath)} | {self.orig_w}x{self.orig_h} | {self.duration:.2f}s", fg=self.colors["text"])
             
             self.slider.set_range(self.duration)
             self.btn_crop.config(state="normal")
             self.btn_process.config(state="normal")
+            self.keep_audio_check.config(state="normal" if self.has_audio else "disabled")
+            if not self.has_audio:
+                self.keep_audio_var.set(False)
             
             self.crop_mode = False
             self.crop_rect = None
@@ -803,12 +930,16 @@ class VideoApp:
         self.btn_load.config(state="disabled")
         self.slider.disabled = True
         
-        threading.Thread(target=self.process_video, args=(start_time, duration, output_path, target_mb), daemon=True).start()
+        keep_original_audio = self.keep_audio_var.get() and self.has_audio
+        threading.Thread(target=self.process_video, args=(start_time, duration, output_path, target_mb, keep_original_audio), daemon=True).start()
 
-    def process_video(self, start_time, duration, output_path, target_mb=8.0):
+    def process_video(self, start_time, duration, output_path, target_mb=8.0, keep_original_audio=False):
         target_size_bits = target_mb * 1024 * 1024 * 8 * 0.95 
         total_bitrate = target_size_bits / duration
-        audio_bitrate = 128000 if self.has_audio else 0
+        if keep_original_audio:
+            audio_bitrate = self.source_audio_bitrate or 128000
+        else:
+            audio_bitrate = 128000 if self.has_audio else 0
         video_bitrate = total_bitrate - audio_bitrate
         
         if video_bitrate < 10000:
@@ -851,7 +982,10 @@ class VideoApp:
         self.root.after(0, lambda: self.lbl_status.config(text="Status: Pass 2/2..."))
         self.root.after(0, lambda: self.progress_var.set(0))
         
-        pass2_audio_args = ["-c:a", "aac", "-b:a", "128k"] if self.has_audio else ["-an"]
+        if self.has_audio:
+            pass2_audio_args = ["-c:a", "copy"] if keep_original_audio else ["-c:a", "aac", "-b:a", "128k"]
+        else:
+            pass2_audio_args = ["-an"]
         
         cmd_pass2 = [
             self.ffmpeg_path, "-y", 
